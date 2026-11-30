@@ -12,14 +12,15 @@
 //     close 60 bars ago. Exit at +1.2% / -0.5% / 150 bars. This is gate
 //     insurance for flat windows where no washout ever comes: a bot that
 //     never trades scores exactly $0 and fails the dev gate.
-// Retune v5 (1 Des, final aggressive push, user: "just make it happen"):
-// The dev window has exactly ONE dip trigger (bar 635) and ONE big swing
-// (low bar 751 -> peak bar 1240, +3.66% above the entry). v2's TP +2.5%
-// sold at the +2.7% step; v4's +2.8% was identical officially because the
-// price jumps in steps. v5 widens TP to +3.5% to sell at the peak
-// (close +3.66% at bar 1240, fill at open 1241). Entry, stop (-1.2%) and
-// hold (600 bars) unchanged — all proven officially. If v5 does not beat
-// v2's +$27.69 officially, v2 stays the submission.
+// Retune v6 (1 Des, final aggressive push, user: "just make it happen"):
+// v5 (TP +3.5%) made things WORSE officially (+$23.32 vs v2 +$27.69) —
+// a fixed TP cannot adapt to this steppy price path. v6 replaces the
+// fixed TP with a TRAILING exit for dip entries: once the running peak
+// close is +1.0% above the entry, sell on a 0.6% pullback from that
+// peak. This rides any swing to its top whatever its height (dev peak
+// +3.66%, race peak unknown and possibly larger), instead of guessing
+// the height in advance. SL -1.2% and the 600-bar hold stay as
+// backstops; entry (dip -1.1% + uptick) and Arm B unchanged.
 // All decisions are pure functions of the bars seen so far. No clock, no
 // network, no randomness, no files. All price comparisons use BigInt
 // integer arithmetic, so two runs on the same data emit identical orders.
@@ -29,7 +30,7 @@
 
 const SYMBOL = "CBBTC";
 const DIP_BPS = 110; // 1.1% 30-bar washout
-const DIP_TP_BPS = 350; // +3.5% (v5: was 280 — the recovery peak reaches +3.66% above the entry at bar 1240, so a wider TP aims to sell at the peak instead of the +2.7% step; v4's +2.8% gave identical results to v2 because the price jumps in steps)
+const DIP_TP_BPS = 350; // +3.5% (v5; UNUSED in v6 — the trailing exit replaces the fixed TP for dip entries)
 const DIP_SL_BPS = 120; // -1.2% (v2: proven — survived the washout low officially)
 const DIP_MAX_BARS = 600; // v2: was 150 — up to 10h to reach the target
 const DIP_MAX_ENTRIES = 2;
@@ -46,6 +47,7 @@ let entries = 0;
 let entryBar = -1; // index into closes[] when the current position appeared
 let entryPrice = 0n; // average fill price (quote units per whole coin), scaled
 let entryQty = 0n;
+let peakClose = 0n; // highest close seen since the current position opened (trailing-exit anchor, v6)
 let isLateEntry = false;
 let maxWeightBps = 10000;
 let cashUnits = 0n;
@@ -73,7 +75,15 @@ function decide(): { side: "buy"; clientId: string; notional: string } | { side:
       if (bpsBelow(last, entryPrice, LATE_SL_BPS)) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
       if (held >= LATE_MAX_BARS) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
     } else {
-      if (bpsAbove(last, entryPrice, DIP_TP_BPS)) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
+      // v6 trailing exit (replaces the fixed TP): ride the recovery to its
+      // peak instead of selling at a fixed +2.5%/+3.5%. The trail arms only
+      // once the peak is +1.0% above the entry (so the washout dip below
+      // the entry cannot trigger it), then sells on a 0.6% pullback from
+      // the running peak close. SL -1.2% and the 600-bar hold stay as
+      // backstops. This adapts to any swing height, which a fixed TP
+      // cannot: on dev the peak is +3.66%, in the race it could be larger.
+      if (last > peakClose) peakClose = last;
+      if (bpsAbove(peakClose, entryPrice, 100) && last * 10000n <= peakClose * 9940n) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
       if (bpsBelow(last, entryPrice, DIP_SL_BPS)) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
       if (held >= DIP_MAX_BARS) return { side: "sell", clientId: exitId, qty: entryQty.toString() };
     }
@@ -152,10 +162,12 @@ process.stdin.on("data", (chunk: string) => {
       if (f.side === "buy" && (f.client_id.startsWith("dip-") || f.client_id.startsWith("late-"))) {
         entryPrice = BigInt(f.price);
         entryBar = closes.length; // filled at this batch's bar open
+        peakClose = entryPrice; // trailing anchor starts at the fill price (v6)
         isLateEntry = f.client_id.startsWith("late-");
       } else if (f.side === "sell") {
         entryBar = -1;
         entryPrice = 0n;
+        peakClose = 0n;
       }
     }
     if (msg.account) {
@@ -165,6 +177,7 @@ process.stdin.on("data", (chunk: string) => {
       if (qty === 0n) {
         entryBar = -1;
         entryPrice = 0n;
+        peakClose = 0n;
       } else if (entryBar < 0) {
         // Position exists but no fill was seen (should not happen):
         // measure exits from the current close so nothing fires at once.
