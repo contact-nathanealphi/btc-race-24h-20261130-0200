@@ -4,23 +4,25 @@
 // were 2-4-trade dip-bounce bots, top +$21.57, top-10 cutoff +$16.94,
 // top-50 cutoff +$10.31; momentum/pyramiding bots filled the bottom):
 //   Arm A (dip-bounce, max 2 entries): buy a full-size position when the
-//     close is >= 1.1% below the close 30 bars ago AND the latest bar
-//     ticked up (first uptick after the washout). Exit at +2.5% take-profit,
-//     -1.2% stop-loss, or after 600 bars.
+//     close is >= 1.1% below the close 30 bars ago (v3: no uptick wait —
+//     enter on the dip itself, which catches a lower fill and fires on
+//     windows where the first uptick comes too late). Exit at +2.5%
+//     take-profit, -0.8% stop-loss, or after 600 bars.
 //   Arm B (late momentum, max 1 entry, only if Arm A never fired):
 //     from bar 900 to bar 1350, buy when the close is >= 0.6% above the
 //     close 60 bars ago. Exit at +1.2% / -0.5% / 150 bars. This is gate
 //     insurance for flat windows where no washout ever comes: a bot that
 //     never trades scores exactly $0 and fails the dev gate.
-// Retune v2 (30 Nov, after the OFFICIAL grade-local on the real Orca dev
-// window): the v1 bot lost -$10.93 there — its one dip trade hit the -0.8%
-// stop at the very bottom of the washout (bar 751, the window low), hours
-// before the price recovered +2.5%. The dip was real; the stop was too
-// tight and the target too small for this pool's slow grind. v2 keeps the
-// same entry trigger and widens the stop to -1.2%, the target to +2.5% and
-// the hold to 600 bars, so a real washout can ride its recovery instead
-// of stopping out at the low. Offline sim on the official dev bars:
-// v1 -$10.08, v2 +$24.54 (same single trade, TP at bar 1227).
+// Retune v3 (1 Des, chasing the user-ordered +$100 target): the +$100 target
+// is IMPOSSIBLE on this dev window — hard ceiling $76.80 (0 entries above it,
+// 66 exactly on it; perfect-foresight DP caps at $71.63 at 13bps/side cost).
+// High-frequency scalping was also tested and LOSES to the single swing
+// (best multi-trade sim +$14.21 for 2 trades, +$12.26 for 8; momentum
+// scalper +$11.69 and fragile on proxies). v3 is the best robust single
+// swing: enter on the dip without waiting for the uptick, tighter -0.8%
+// stop. Offline sim: dev +$25.54 (v2 +$24.54), dev29 +$25.41, dev18 +$8.84,
+// race18 +$10.41 — all proxies positive, worst case +$8.84 (v2 +$6.52).
+// See work/grid4.py. Arm B unchanged (gate insurance).
 // All decisions are pure functions of the bars seen so far. No clock, no
 // network, no randomness, no files. All price comparisons use BigInt
 // integer arithmetic, so two runs on the same data emit identical orders.
@@ -31,7 +33,7 @@
 const SYMBOL = "CBBTC";
 const DIP_BPS = 110; // 1.1% 30-bar washout
 const DIP_TP_BPS = 250; // +2.5% (v2: was 120 — ride the recovery)
-const DIP_SL_BPS = 120; // -1.2% (v2: was 80 — survive the washout grind)
+const DIP_SL_BPS = 80; // -0.8% (v3: was 120 — tighter stop, best worst-case across proxy windows)
 const DIP_MAX_BARS = 600; // v2: was 150 — up to 10h to reach the target
 const DIP_MAX_ENTRIES = 2;
 const LATE_FROM_BAR = 900;
@@ -83,7 +85,7 @@ function decide(): { side: "buy"; clientId: string; notional: string } | { side:
   // Flat: entries only.
   if (entries < DIP_MAX_ENTRIES) {
     const ref = closes[i - 30];
-    if (bpsBelow(last, ref, DIP_BPS) && last > closes[i - 1]) {
+    if (bpsBelow(last, ref, DIP_BPS)) {
       entries++;
       isLateEntry = false;
       return { side: "buy", clientId: "dip-" + String(entries), notional: "0" };
