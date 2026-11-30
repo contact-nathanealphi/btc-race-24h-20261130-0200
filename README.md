@@ -1,5 +1,9 @@
 # Washout Rider — cbBTC 1-minute trading bot
 
+[![make.fun · btc-race-24h-20261130-0200](https://make.fun/badge/btc-race-24h-20261130-0200.svg)](https://make.fun/bounty/btc-race-24h-20261130-0200?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261130-0200)
+[![rank](https://make.fun/badge/btc-race-24h-20261130-0200/contact-nathanealphi/btc-race-24h-20261130-0200/rank.svg)](https://make.fun/bounty/btc-race-24h-20261130-0200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261130-0200)
+[![reward](https://make.fun/badge/btc-race-24h-20261130-0200/contact-nathanealphi/btc-race-24h-20261130-0200/reward.svg)](https://make.fun/bounty/btc-race-24h-20261130-0200?utm_source=github&utm_medium=readme&utm_campaign=btc-race-24h-20261130-0200)
+
 Entry for make.fun bounty
 [btc-race-24h-20261130-0200](https://make.fun/bounty/btc-race-24h-20261130-0200)
 ("Race a BTC trading bot live for 24 hours", $100 across the top 50).
